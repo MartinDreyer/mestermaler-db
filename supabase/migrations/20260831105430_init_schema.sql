@@ -87,3 +87,8 @@ create policy "anon can read schedule rows for published puzzles"
 -- the base table privileges below are required in addition to the RLS policies above.
 grant usage on schema public to anon, authenticated;
 grant select on public.paintings, public.puzzles, public.rotation_schedule to anon, authenticated;
+
+-- The generator backend connects as service_role. It bypasses RLS but (as of the
+-- current auto_expose_new_tables=false default) still needs explicit base grants.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.paintings, public.puzzles, public.rotation_schedule to service_role;
