@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  migrations:
+    name: Apply all migrations to an empty database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start an empty local stack and apply every migration
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime
+      - name: Every migration is recorded as applied
+        run: |
+          supabase migration list --local | tee /tmp/migrations.txt
+          expected=$(ls supabase/migrations/*.sql | wc -l | tr -d ' ')
+          applied=$(grep -cE '^\s*`?[0-9]{14}`?\s*\|\s*`?[0-9]{14}' /tmp/migrations.txt || true)
+          echo "expected $expected, applied $applied"
+          [ "$expected" = "$applied" ]
+      - name: Lint our schema (public)
+        # Fails only on errors in our own functions; Supabase's built-in
+        # extensions.* functions are not ours to fix.
+        run: |
+          supabase db lint --local --schema public --level error -o json > /tmp/lint.json || true
+          cat /tmp/lint.json
+          # "No schema errors found" is printed as text, not JSON: count that as 0.
+          ours=$(jq '[.[] | select(.function | startswith("public."))] | length' /tmp/lint.json 2>/dev/null || true)
+          ours=${ours:-0}
+          echo "errors in public functions: $ours"
+          [ "$ours" = 0 ]
+      - name: Anonymous clients can read but not write
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $KEY" "$API_URL/rest/v1/puzzles?select=id&limit=1"); echo "read $code"; [ "$code" = 200 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}' "$API_URL/rest/v1/paintings"); echo "write $code"; [ "$code" = 401 ] || [ "$code" = 403 ]
