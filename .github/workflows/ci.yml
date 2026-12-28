@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  migrations:
+    name: Apply all migrations to an empty database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start an empty local database and apply every migration
+        run: supabase db start
+      - name: Every migration is recorded as applied
+        run: |
+          supabase migration list --local | tee /tmp/migrations.txt
+          expected=$(ls supabase/migrations/*.sql | wc -l | tr -d ' ')
+          applied=$(grep -cE '^\s*`?[0-9]{14}`?\s*\|\s*`?[0-9]{14}' /tmp/migrations.txt || true)
+          echo "expected $expected, applied $applied"
+          [ "$expected" = "$applied" ]
+      - name: Lint the schema
+        run: supabase db lint --local --fail-on error
+      - name: Anonymous clients can read but not write
+        run: |
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime >/dev/null
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $KEY" "$API_URL/rest/v1/puzzles?select=id&limit=1"); echo "read $code"; [ "$code" = 200 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}' "$API_URL/rest/v1/paintings"); echo "write $code"; [ "$code" = 401 ] || [ "$code" = 403 ]
