@@ -31,7 +31,9 @@ jobs:
         run: |
           supabase db lint --local --schema public --level error -o json > /tmp/lint.json || true
           cat /tmp/lint.json
-          ours=$(jq '[.[] | select(.function | startswith("public."))] | length' /tmp/lint.json 2>/dev/null || echo 0)
+          # "No schema errors found" is printed as text, not JSON: count that as 0.
+          ours=$(jq '[.[] | select(.function | startswith("public."))] | length' /tmp/lint.json 2>/dev/null || true)
+          ours=${ours:-0}
           echo "errors in public functions: $ours"
           [ "$ours" = 0 ]
       - name: Anonymous clients can read but not write
