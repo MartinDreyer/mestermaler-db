@@ -16,8 +16,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
-      - name: Start an empty local database and apply every migration
-        run: supabase db start
+      - name: Start an empty local stack and apply every migration
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime
       - name: Every migration is recorded as applied
         run: |
           supabase migration list --local | tee /tmp/migrations.txt
@@ -38,7 +38,6 @@ jobs:
           [ "$ours" = 0 ]
       - name: Anonymous clients can read but not write
         run: |
-          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime >/dev/null
           eval "$(supabase status -o env | sed 's/^/export /')"
           KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $KEY" "$API_URL/rest/v1/puzzles?select=id&limit=1"); echo "read $code"; [ "$code" = 200 ]
