@@ -9,6 +9,8 @@
 -- non-null = the moment it was scheduled. listUsedSmkObjectNumbers() filters on this to
 -- avoid picking the same SMK painting twice.
 
-alter table public.paintings add column used_at timestamptz;
+-- "if not exists" because 20260901120153_track_painting_usage.sql, merged separately,
+-- adds the same column first; without it a fresh database fails on this migration.
+alter table public.paintings add column if not exists used_at timestamptz;
 
 comment on column public.paintings.used_at is 'Set when this painting''s puzzle is actually scheduled into rotation (see scheduleRotation in backend/src/publish.ts). Null means still unused/available as a candidate for a future puzzle.';
