@@ -1,3 +1,3 @@
 -- Local dev seed data. Intentionally empty: paintings/puzzles are populated by the
--- generator backend (paintbynumbersgenerator-master/backend) via the service_role key,
+-- generator backend (mestermaler-generator/backend) via the service_role key,
 -- not by hand-written SQL fixtures.
