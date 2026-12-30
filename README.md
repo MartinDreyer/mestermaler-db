@@ -1,81 +1,85 @@
 # pnb-database
 
-Supabase project for the paint-by-numbers platform. Holds the schema, storage bucket
-config, and migrations shared by:
+The Supabase project behind MesterMaler: tables, access rules and file storage. The
+[generator](https://github.com/MartinDreyer/paintbynumbersgenerator-master) writes here, and the
+[app](https://github.com/MartinDreyer/pnb-app) reads. The app's README explains how the three repos fit
+together.
 
-- **`paintbynumbersgenerator-master/backend`** — the generator control panel, which writes
-  here using the `service_role` key (pulls paintings from the SMK API, generates puzzles,
-  publishes them).
-- **`pnb-app`** — the end-user app, which reads here using the `anon` key (fetches
-  whichever puzzle is currently active).
+## Run it locally
 
-## Local dev
-
-Requires Docker Desktop and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) (`brew install supabase/tap/supabase`).
+Needs Docker Desktop and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
 
 ```
-supabase start   # boots the local stack
-supabase status  # prints URLs + anon/service_role keys
-supabase stop     # stops it
+supabase start           # start; prints the URL and keys (again with: supabase status)
+supabase migration up    # apply new migrations and keep the data
+supabase db reset        # wipe the local database and rebuild it from the migrations
+supabase stop
 ```
 
-`supabase db reset` drops and recreates the local database, replaying every migration in
-`supabase/migrations/` and then `supabase/seed.sql` (currently empty — real data comes from
-the generator, not fixtures).
+The ports differ from Supabase's defaults, so another project can run at the same time: API `54331`,
+Postgres `54332`, Studio [54333](http://127.0.0.1:54333), mail `54334`.
 
-### Ports
+## What's in it
 
-This project's `supabase/config.toml` uses a port block offset from Supabase's defaults
-(`54321`-`54329`), because another local Supabase project (`lyrics_database`) already
-occupies the defaults on this machine. Both stacks can run at the same time:
+| Table | Holds |
+|---|---|
+| `paintings` | One row per SMK artwork. `smk_object_number` is its key at SMK, `used_at` is set once it has been scheduled, `ai_summary` is an optional text about it. |
+| `puzzles` | One row per puzzle: its `palette` (`[{"num": 0, "rgb": [33, 26, 23]}, …]`), generation `settings`, the storage paths of its files, the photo's size, and `status` (`draft` or `published`). |
+| `rotation_schedule` | Which puzzle is shown when. The current one is the row where now is between `active_from` and `active_until`. |
+| `generator_config` | One row with the weekly fill's settings: on or off, days per puzzle, colours, region limits. |
 
-| Service          | Port    |
-|------------------|---------|
-| API (Kong)       | `54331` |
-| Postgres         | `54332` |
-| Studio           | `54333` |
-| Inbucket/Mailpit | `54334` |
-| Analytics        | `54337` |
-| DB pooler        | `54339` |
-| DB shadow (diff) | `54330` |
+The storage bucket `puzzles` is publicly readable and holds each puzzle's SVG, reference photo and
+thumbnail, in a folder named after the puzzle's id.
 
-Studio: http://127.0.0.1:54333
+**Access:** the app uses the publishable key and can only read published puzzles, their paintings and
+their schedule rows. All writes need the secret key, which only the generator has. It must never end
+up in the app or in git.
 
-## Schema
+## Change the schema
 
-- **`paintings`** — one row per artwork pulled from the SMK open API. `smk_object_number`
-  is the external key, used by the generator to avoid re-pulling/reusing the same painting.
-- **`puzzles`** — one row per generated paint-by-numbers puzzle for a painting.
-  - `settings` (jsonb) — whatever generation options were used (colors, facet thresholds, etc).
-  - `palette` (jsonb) — `[{"num": 0, "rgb": [33, 26, 23]}, ...]`, the same shape `pnb-app`'s
-    frontend already expects for its palette swatches.
-  - `svg_storage_path` / `reference_png_storage_path` — object keys in the `puzzles`
-    storage bucket.
-  - `status` — `draft` while being reviewed in the control panel, `published` once it's
-    eligible to be scheduled/shown to users.
-- **`rotation_schedule`** — controls which puzzle end users currently see. A row's
-  `active_from`/`active_until` window plus `cadence` (`daily`/`weekly`) defines when its
-  `puzzle_id` is "the current puzzle". The frontend's query is simply: the schedule row
-  (joined to its puzzle and painting) where `now()` falls inside that window.
+1. On a feature branch: `supabase migration new <name>`, write the SQL, and try it with `supabase migration up`.
+2. Open a PR to `develop`, then one from `develop` to `main`. GitHub refuses other routes. CI applies
+   every migration to an empty database and checks that anonymous users can read but not write.
+3. Run it on the hosted project, as below. Merging alone never changes the hosted database. If the
+   generator or the app needs the change, apply it before you ship them.
 
-### Storage
+Never edit a migration that has been applied. To undo one, write a new one.
 
-Bucket **`puzzles`** (public read) holds the generated SVG, the reference PNG (revealed on
-completion), and any preview PNGs, one object per `puzzle_id`.
+## Hosted migrations
 
-### Access model
+GitHub → **Actions → Hosted migrations → Run workflow**, on `main`:
 
-- `anon`/`authenticated` (used by `pnb-app`) can only `select` `puzzles`/`rotation_schedule`
-  rows with `status = 'published'`, and only `paintings` rows referenced by a published
-  puzzle — see the RLS policies in
-  `supabase/migrations/20260831105430_init_schema.sql`.
-- All writes go through `service_role` (used only by the generator backend's server-side
-  code — this key must never ship in the app or control-panel frontend JS).
+- **Show pending** lists what the hosted project doesn't have yet. It changes nothing.
+- **Apply** shows the same list, waits for **Review deployments → Approve**, then applies it.
 
-## Env vars other repos need
+### One-time setup
 
-```
-SUPABASE_URL=http://127.0.0.1:54331
-SUPABASE_ANON_KEY=<from `supabase status`>
-SUPABASE_SERVICE_ROLE_KEY=<from `supabase status`, generator backend only>
-```
+| GitHub environment | Secret | Used for |
+|---|---|---|
+| `production-read` | `SUPABASE_READONLY_DB_URL` | Show pending. It can read the list of applied migrations and nothing else, so it needs no approval. |
+| `production` (asks for approval) | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` | Apply |
+
+1. In the Supabase dashboard's SQL editor, create the read-only user with a long password of your own
+   (letters and digits only, since it goes into a URL):
+
+   ```sql
+   create role migration_reader with login password 'YOUR-PASSWORD' noinherit;
+   grant usage on schema supabase_migrations to migration_reader;
+   grant select on supabase_migrations.schema_migrations to migration_reader;
+   ```
+
+2. In the dashboard, open **Connect** and copy the **Session pooler** connection string (GitHub can't
+   reach the direct one). In it, replace the user `postgres.<project>` with `migration_reader.<project>`
+   and fill in that password. Save the result:
+
+   ```
+   gh secret set SUPABASE_READONLY_DB_URL --env production-read --repo MartinDreyer/pnb-database
+   ```
+
+3. Create an access token at https://supabase.com/dashboard/account/tokens, and find or reset the
+   database password under **Project Settings → Database**. Save both:
+
+   ```
+   gh secret set SUPABASE_ACCESS_TOKEN --env production --repo MartinDreyer/pnb-database
+   gh secret set SUPABASE_DB_PASSWORD --env production --repo MartinDreyer/pnb-database
+   ```

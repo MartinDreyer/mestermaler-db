@@ -1,0 +1,70 @@
+name: Hosted migrations
+
+# Run by hand: Actions → Hosted migrations → Run workflow, on main.
+#   Show pending   lists what the hosted project hasn't applied yet. Changes nothing.
+#   Apply          shows the same list, waits for the owner's approval, then applies it.
+# Secrets and one-time setup: README.md, "Hosted migrations".
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [Show pending, Apply]
+        default: Show pending
+
+permissions:
+  contents: read
+
+jobs:
+  pending:
+    name: Show pending
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-read
+    steps:
+      - name: Check the branch and the secret
+        env:
+          DB_URL: ${{ secrets.SUPABASE_READONLY_DB_URL }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this workflow on main."; exit 1; }
+          [ -n "$DB_URL" ] || { echo "::error::Missing secret SUPABASE_READONLY_DB_URL in the production-read environment. See README.md, Hosted migrations."; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Pending migrations
+        env:
+          DB_URL: ${{ secrets.SUPABASE_READONLY_DB_URL }}
+        run: scripts/pending-migrations.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: Apply
+    needs: pending
+    if: inputs.action == 'Apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Waits here until the owner approves (required reviewer on this environment).
+    environment: production
+    concurrency:
+      group: apply-migrations
+      cancel-in-progress: false
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || missing="$missing SUPABASE_ACCESS_TOKEN"
+          [ -n "$SUPABASE_DB_PASSWORD" ] || missing="$missing SUPABASE_DB_PASSWORD"
+          [ -n "$SUPABASE_PROJECT_REF" ] || missing="$missing SUPABASE_PROJECT_REF(variable)"
+          [ -z "$missing" ] || { echo "::error::Missing in the production environment:$missing. See README.md, Hosted migrations."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+      # Only ever `db push`, which runs pending migrations. Never `db reset` on this project.
+      - run: supabase db push --yes
+      - name: Result
+        run: |
+          { echo "## After applying"; echo; echo '```'; supabase migration list --linked; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
