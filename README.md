@@ -1,8 +1,8 @@
-# pnb-database
+# mestermaler-db
 
 The Supabase project behind MesterMaler: tables, access rules and file storage. The
-[generator](https://github.com/MartinDreyer/paintbynumbersgenerator-master) writes here, and the
-[app](https://github.com/MartinDreyer/pnb-app) reads. The app's README explains how the three repos fit
+[generator](https://github.com/MartinDreyer/mestermaler-generator) writes here, and the
+[app](https://github.com/MartinDreyer/mestermaler-app) reads. The app's README explains how the three repos fit
 together.
 
 ## Run it locally
@@ -73,13 +73,13 @@ GitHub → **Actions → Hosted migrations → Run workflow**, on `main`:
    and fill in that password. Save the result:
 
    ```
-   gh secret set SUPABASE_READONLY_DB_URL --env production-read --repo MartinDreyer/pnb-database
+   gh secret set SUPABASE_READONLY_DB_URL --env production-read --repo MartinDreyer/mestermaler-db
    ```
 
 3. Create an access token at https://supabase.com/dashboard/account/tokens, and find or reset the
    database password under **Project Settings → Database**. Save both:
 
    ```
-   gh secret set SUPABASE_ACCESS_TOKEN --env production --repo MartinDreyer/pnb-database
-   gh secret set SUPABASE_DB_PASSWORD --env production --repo MartinDreyer/pnb-database
+   gh secret set SUPABASE_ACCESS_TOKEN --env production --repo MartinDreyer/mestermaler-db
+   gh secret set SUPABASE_DB_PASSWORD --env production --repo MartinDreyer/mestermaler-db
    ```

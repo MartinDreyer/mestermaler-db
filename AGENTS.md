@@ -26,7 +26,7 @@ A change isn't done while a doc still describes the old behaviour. Before you op
   longer true. If another repo's docs need it, open a PR there too.
 - Each fact has one home. Link to it instead of repeating it. A migration that changes a table, column
   or access rule also updates "What's in it" in the README.
-- Open work for all three repos is in `TODO.md` and `ROADMAP.md` in the `pnb-app` repo. Delete the line when
+- Open work for all three repos is in `TODO.md` and `ROADMAP.md` in the `mestermaler-app` repo. Delete the line when
   something ships, and add one when new work is agreed. Don't start a list here.
 - Run the commands and open the links you add or change.
 - Keep it short and in plain words. Describe how things are now; git has the history.
